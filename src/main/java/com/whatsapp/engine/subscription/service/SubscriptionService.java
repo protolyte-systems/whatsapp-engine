@@ -1,4 +1,7 @@
+
 package com.whatsapp.engine.subscription.service;
+
+import com.whatsapp.engine.common.exception.ApplicationException;
 import com.whatsapp.engine.organization.Organization;
 import com.whatsapp.engine.organization.repository.OrganizationRepository;
 import com.whatsapp.engine.plans.Plan;
@@ -9,10 +12,12 @@ import com.whatsapp.engine.subscription.SubscriptionStatus;
 import com.whatsapp.engine.subscription.dto.SubscriptionRequest;
 import com.whatsapp.engine.subscription.dto.SubscriptionResponse;
 import com.whatsapp.engine.subscription.repository.SubscriptionRepository;
-import com.whatsapp.engine.common.exception.ApplicationException;
+
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.UUID;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,18 +41,13 @@ public class SubscriptionService {
 
     @Transactional(readOnly = true)
     public SubscriptionResponse getCurrentSubscription(UUID organizationId) {
-        Subscription subscription = subscriptionRepository
+        return subscriptionRepository
                 .findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(
                         organizationId,
                         SubscriptionStatus.ACTIVE
                 )
-                .orElseThrow(() -> new ApplicationException(
-                        HttpStatus.NOT_FOUND,
-                        "SUBSCRIPTION_NOT_FOUND",
-                        "No active subscription found"
-                ));
-
-        return toResponse(subscription);
+                .map(this::toResponse)
+                .orElse(null);
     }
 
     @Transactional
@@ -72,20 +72,38 @@ public class SubscriptionService {
 
         Instant now = Instant.now();
 
-        Subscription subscription = new Subscription();
-        subscription.setOrganization(organization);
+        Subscription subscription = subscriptionRepository
+                .findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(
+                        organizationId,
+                        SubscriptionStatus.ACTIVE
+                )
+                .orElse(null);
+
+        if (subscription == null) {
+            subscription = new Subscription();
+            subscription.setOrganization(organization);
+            subscription.setStartedAt(now);
+        }
+
         subscription.setPlan(plan);
-        subscription.setStatus(SubscriptionStatus.PENDING);
+        subscription.setStatus(SubscriptionStatus.ACTIVE);
         subscription.setBillingCycle(request.billingCycle());
         subscription.setCurrentPeriodStart(now);
+
+        LocalDate today = now.atZone(ZoneOffset.UTC).toLocalDate();
+
+        LocalDate periodEnd = request.billingCycle() == BillingCycle.MONTHLY
+                ? today.plusMonths(1)
+                : today.plusYears(1);
+
         subscription.setCurrentPeriodEnd(
-                request.billingCycle() == BillingCycle.MONTHLY
-                        ? now.plus(1, ChronoUnit.MONTHS)
-                        : now.plus(1, ChronoUnit.YEARS)
+                periodEnd.atStartOfDay(ZoneOffset.UTC).toInstant()
         );
-        subscription.setStartedAt(now);
+
+        subscription.setCancelledAt(null);
 
         Subscription saved = subscriptionRepository.save(subscription);
+
         return toResponse(saved);
     }
 
@@ -100,6 +118,7 @@ public class SubscriptionService {
                 subscription.getCurrentPeriodEnd(),
                 subscription.getStartedAt(),
                 subscription.getCancelledAt()
+                
         );
     }
 }

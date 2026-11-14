@@ -1,4 +1,6 @@
+
 package com.whatsapp.engine.billing.service;
+
 import com.whatsapp.engine.billing.Invoice;
 import com.whatsapp.engine.billing.InvoiceStatus;
 import com.whatsapp.engine.billing.UsageSnapshot;
@@ -13,12 +15,12 @@ import com.whatsapp.engine.subscription.SubscriptionStatus;
 import com.whatsapp.engine.subscription.repository.SubscriptionRepository;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -44,11 +46,15 @@ public class BillingService {
 
     @Transactional(readOnly = true)
     public BillingSummaryResponse getBillingSummary(UUID organizationId) {
+
+        Instant now = Instant.now();
+
+        // All-time invoice totals
         List<Invoice> invoices =
                 invoiceRepository.findByOrganizationIdAndInvoiceDateBetweenOrderByInvoiceDateDesc(
                         organizationId,
                         Instant.EPOCH,
-                        Instant.now()
+                        now
                 );
 
         BigDecimal total = BigDecimal.ZERO;
@@ -66,6 +72,7 @@ public class BillingService {
             }
         }
 
+        // Find the current active subscription
         Subscription subscription = subscriptionRepository
                 .findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(
                         organizationId,
@@ -73,12 +80,45 @@ public class BillingService {
                 )
                 .orElse(null);
 
+        // Current billing-cycle invoice totals
+        BigDecimal currentCycleTotal = BigDecimal.ZERO;
+        BigDecimal currentCyclePaid = BigDecimal.ZERO;
+        BigDecimal currentCyclePending = BigDecimal.ZERO;
+
+        if (subscription != null
+                && subscription.getCurrentPeriodStart() != null
+                && subscription.getCurrentPeriodEnd() != null) {
+
+            List<Invoice> currentCycleInvoices =
+                    invoiceRepository.findByOrganizationIdAndInvoiceDateBetweenOrderByInvoiceDateDesc(
+                            organizationId,
+                            subscription.getCurrentPeriodStart(),
+                            subscription.getCurrentPeriodEnd()
+                    );
+
+            for (Invoice invoice : currentCycleInvoices) {
+                currentCycleTotal = currentCycleTotal.add(invoice.getAmount());
+
+                if (invoice.getStatus() == InvoiceStatus.PAID) {
+                    currentCyclePaid = currentCyclePaid.add(invoice.getAmount());
+                } else if (invoice.getStatus() == InvoiceStatus.PENDING
+                        || invoice.getStatus() == InvoiceStatus.OVERDUE) {
+                    currentCyclePending = currentCyclePending.add(invoice.getAmount());
+                }
+            }
+        }
+
         return new BillingSummaryResponse(
                 total,
                 paid,
                 pending,
+                currentCycleTotal,
+                currentCyclePaid,
+                currentCyclePending,
                 subscription == null ? null : subscription.getCurrentPeriodEnd(),
-                subscription == null ? null : subscription.getBillingCycle().name()
+                subscription == null || subscription.getBillingCycle() == null
+                        ? null
+                        : subscription.getBillingCycle().name()
         );
     }
 
@@ -86,13 +126,25 @@ public class BillingService {
     public Page<InvoiceResponse> getInvoices(
             UUID organizationId,
             InvoiceStatus status,
+            Instant startDate,
+            Instant endDate,
             Pageable pageable
     ) {
-        Page<Invoice> invoices = status == null
-                ? invoiceRepository.findByOrganizationId(organizationId, pageable)
-                : invoiceRepository.findByOrganizationIdAndStatus(
-                        organizationId, status, pageable
-                );
+        if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
+            throw new ApplicationException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_INVOICE_DATE_RANGE",
+                    "Start date must be before or equal to end date"
+            );
+        }
+
+        Page<Invoice> invoices = invoiceRepository.searchInvoices(
+                organizationId,
+                status,
+                startDate,
+                endDate,
+                pageable
+        );
 
         return invoices.map(this::toInvoiceResponse);
     }
@@ -142,6 +194,19 @@ public class BillingService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public UsageSnapshotResponse getCurrentUsage(UUID organizationId) {
+        Instant now = Instant.now();
+
+        return usageSnapshotRepository
+                .findFirstByOrganizationIdAndPeriodStartLessThanEqualAndPeriodEndGreaterThanEqualOrderByPeriodStartDesc(
+                        organizationId,
+                        now,
+                        now
+                )
+                .map(this::toUsageResponse)
+                .orElse(null);
+    }
 
     @Transactional(readOnly = true)
     public byte[] downloadInvoicesZip(
@@ -159,7 +224,9 @@ public class BillingService {
 
         List<Invoice> invoices =
                 invoiceRepository.findByOrganizationIdAndInvoiceDateBetweenOrderByInvoiceDateDesc(
-                        organizationId, startDate, endDate
+                        organizationId,
+                        startDate,
+                        endDate
                 );
 
         try (ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -199,7 +266,10 @@ public class BillingService {
             return output.toByteArray();
 
         } catch (IOException exception) {
-            throw new IllegalStateException("Failed to create invoice ZIP file", exception);
+            throw new IllegalStateException(
+                    "Failed to create invoice ZIP file",
+                    exception
+            );
         }
     }
 

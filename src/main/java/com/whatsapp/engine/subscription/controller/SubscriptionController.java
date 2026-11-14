@@ -1,3 +1,4 @@
+
 package com.whatsapp.engine.subscription.controller;
 
 import com.whatsapp.engine.auth.User;
@@ -5,13 +6,15 @@ import com.whatsapp.engine.common.api.ApiResponse;
 import com.whatsapp.engine.subscription.dto.SubscriptionRequest;
 import com.whatsapp.engine.subscription.dto.SubscriptionResponse;
 import com.whatsapp.engine.subscription.service.SubscriptionService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -19,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/subscriptions")
 @PreAuthorize("hasRole('ORG_ADMIN')")
+@Tag(name = "Subscriptions", description = "Organization subscription management APIs")
 public class SubscriptionController {
 
     private final SubscriptionService subscriptionService;
@@ -28,6 +32,7 @@ public class SubscriptionController {
     }
 
     @GetMapping("/current")
+    @Operation(summary = "Get the current active subscription")
     public ResponseEntity<ApiResponse<SubscriptionResponse>> getCurrentSubscription(
             @AuthenticationPrincipal User user
     ) {
@@ -36,15 +41,17 @@ public class SubscriptionController {
         SubscriptionResponse response =
                 subscriptionService.getCurrentSubscription(organizationId);
 
+        String message = response == null
+                ? "No active subscription found"
+                : "Current subscription retrieved successfully";
+
         return ResponseEntity.ok(
-                ApiResponse.success(
-                        "Current subscription retrieved successfully",
-                        response
-                )
+                ApiResponse.success(message, response)
         );
     }
 
-    @PostMapping("/plan-change")
+    @PutMapping("/plan-change")
+    @Operation(summary = "Create a new subscription or update the existing subscription")
     public ResponseEntity<ApiResponse<SubscriptionResponse>> requestPlanChange(
             @AuthenticationPrincipal User user,
             @Valid @RequestBody SubscriptionRequest request
@@ -56,7 +63,7 @@ public class SubscriptionController {
 
         return ResponseEntity.ok(
                 ApiResponse.success(
-                        "Plan change request submitted successfully",
+                        "Subscription created or updated successfully",
                         response
                 )
         );
