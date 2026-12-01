@@ -4,6 +4,8 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.util.Set;
+import java.util.LinkedHashSet;
 
 public record ContactRequest(
         @NotBlank(message = "Name is required")
@@ -19,6 +21,14 @@ public record ContactRequest(
         String email,
 
         @Size(max = 2000, message = "Notes must be at most 2000 characters")
-        String notes
+        String notes,
+
+        @Size(max = 20)
+        Set<@Size(max = 40) String> tags,
+
+        boolean optedOut
 ) {
+    public ContactRequest(String name, String phoneNumber, String email, String notes) {
+        this(name, phoneNumber, email, notes, new LinkedHashSet<>(), false);
+    }
 }

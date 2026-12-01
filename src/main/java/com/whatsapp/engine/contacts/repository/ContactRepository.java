@@ -11,7 +11,10 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface ContactRepository extends JpaRepository<Contact, UUID> {
+public interface ContactRepository extends JpaRepository<Contact, UUID>, org.springframework.data.jpa.repository.JpaSpecificationExecutor<Contact> {
+
+    @Query("select distinct tag from Contact c join c.tags tag where c.organization.id = :organizationId order by tag")
+    List<String> findTags(@Param("organizationId") UUID organizationId);
 
     boolean existsByOrganizationIdAndPhoneNumber(UUID organizationId, String phoneNumber);
 

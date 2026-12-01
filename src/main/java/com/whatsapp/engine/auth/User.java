@@ -36,6 +36,9 @@ public class User extends BaseEntity implements UserDetails {
     @Column(nullable = false, length = 180)
     private String email;
 
+    @Column(name = "phone_number", length = 32)
+    private String phoneNumber;
+
     @Column(nullable = false)
     private String password;
 

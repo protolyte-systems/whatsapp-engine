@@ -41,4 +41,12 @@ public class Contact extends BaseEntity {
 
     @Column(nullable = false)
     private boolean active = true;
+
+    @Column(nullable = false)
+    private boolean optedOut;
+
+    @jakarta.persistence.ElementCollection
+    @jakarta.persistence.CollectionTable(name = "contact_tags", joinColumns = @JoinColumn(name = "contact_id"))
+    @Column(name = "tag", nullable = false, length = 40)
+    private java.util.Set<String> tags = new java.util.LinkedHashSet<>();
 }

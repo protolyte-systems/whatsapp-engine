@@ -62,4 +62,7 @@ public class Campaign extends BaseEntity {
 
     @Column(nullable = false)
     private int failedCount;
+
+    @Column(nullable = false)
+    private int skippedCount;
 }

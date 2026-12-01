@@ -10,6 +10,12 @@ public class MetaWhatsAppProperties {
     private String baseUrl;
     private String apiVersion;
     private String webhookVerifyToken;
+    private String registrationPhoneNumberId;
+    private String registrationAccessToken;
+    private String appId;
+    private String appSecret;
+    private String embeddedSignupConfigId;
+    private String embeddedSignupRedirectUri;
 
     public String getBaseUrl() {
         return baseUrl;
@@ -34,4 +40,17 @@ public class MetaWhatsAppProperties {
     public void setWebhookVerifyToken(String webhookVerifyToken) {
         this.webhookVerifyToken = webhookVerifyToken;
     }
+
+    public String getRegistrationPhoneNumberId() { return registrationPhoneNumberId; }
+    public void setRegistrationPhoneNumberId(String registrationPhoneNumberId) { this.registrationPhoneNumberId = registrationPhoneNumberId; }
+    public String getRegistrationAccessToken() { return registrationAccessToken; }
+    public void setRegistrationAccessToken(String registrationAccessToken) { this.registrationAccessToken = registrationAccessToken; }
+    public String getAppId() { return appId; }
+    public void setAppId(String appId) { this.appId = appId; }
+    public String getAppSecret() { return appSecret; }
+    public void setAppSecret(String appSecret) { this.appSecret = appSecret; }
+    public String getEmbeddedSignupConfigId() { return embeddedSignupConfigId; }
+    public void setEmbeddedSignupConfigId(String embeddedSignupConfigId) { this.embeddedSignupConfigId = embeddedSignupConfigId; }
+    public String getEmbeddedSignupRedirectUri() { return embeddedSignupRedirectUri; }
+    public void setEmbeddedSignupRedirectUri(String embeddedSignupRedirectUri) { this.embeddedSignupRedirectUri = embeddedSignupRedirectUri; }
 }

@@ -1,7 +1,6 @@
 package com.whatsapp.engine.auth;
 
 import com.whatsapp.engine.auth.dto.AuthResponse;
-import com.whatsapp.engine.auth.dto.ForgotPasswordRequest;
 import com.whatsapp.engine.auth.dto.LoginRequest;
 import com.whatsapp.engine.auth.dto.RegisterRequest;
 import com.whatsapp.engine.auth.service.AuthService;
@@ -36,18 +35,31 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.success("Login successful", authService.login(request)));
     }
 
-    /*
-     * Forgot Password API
-     * Accepts user ID and email for user verification.
-     * The actual forgot-password processing is handled by AuthService.
-     */
-    @PostMapping("/forgot-password")
-    public ResponseEntity<ApiResponse<Void>> forgotPassword(
-            @Valid @RequestBody ForgotPasswordRequest request
-    ) {
-        authService.forgotPassword(request);
-        return ResponseEntity.ok(
-                ApiResponse.success("Forgot password request processed successfully", null)
-        );
+    @PostMapping("/forgot-password/request-otp")
+    public ResponseEntity<ApiResponse<Void>> requestPasswordOtp(@Valid @RequestBody com.whatsapp.engine.auth.dto.RequestPasswordOtpRequest request) {
+        authService.requestPasswordOtp(request);
+        return ResponseEntity.ok(ApiResponse.success("If the account is eligible, a WhatsApp OTP has been sent", null));
+    }
+
+    @PostMapping("/register/request-otp")
+    public ResponseEntity<ApiResponse<Void>> requestRegistrationOtp(@Valid @RequestBody com.whatsapp.engine.auth.dto.RequestRegistrationOtpRequest request) {
+        authService.requestRegistrationOtp(request);
+        return ResponseEntity.ok(ApiResponse.success("WhatsApp verification code sent", null));
+    }
+
+    @PostMapping("/register/verify-otp")
+    public ResponseEntity<ApiResponse<java.util.Map<String, String>>> verifyRegistrationOtp(@Valid @RequestBody com.whatsapp.engine.auth.dto.VerifyRegistrationOtpRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("WhatsApp number verified", java.util.Map.of("verificationToken", authService.verifyRegistrationOtp(request))));
+    }
+
+    @PostMapping("/forgot-password/verify-otp")
+    public ResponseEntity<ApiResponse<java.util.Map<String, String>>> verifyPasswordOtp(@Valid @RequestBody com.whatsapp.engine.auth.dto.VerifyPasswordOtpRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("OTP verified", java.util.Map.of("resetToken", authService.verifyPasswordOtp(request))));
+    }
+
+    @PostMapping("/forgot-password/reset")
+    public ResponseEntity<ApiResponse<Void>> resetPassword(@Valid @RequestBody com.whatsapp.engine.auth.dto.ResetPasswordRequest request) {
+        authService.resetPassword(request);
+        return ResponseEntity.ok(ApiResponse.success("Password updated successfully", null));
     }
 }

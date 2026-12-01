@@ -50,6 +50,25 @@ public class CampaignController {
         return ResponseEntity.ok(ApiResponse.success("Campaigns fetched", campaignService.getCampaigns(pageable, user)));
     }
 
+    @PostMapping("/test")
+    public ResponseEntity<ApiResponse<com.whatsapp.engine.messaging.dto.MessageResponse>> testCampaign(
+            @Valid @RequestBody com.whatsapp.engine.campaigns.dto.CampaignTestRequest request,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(ApiResponse.success("Test message accepted", campaignService.testCampaign(request, user)));
+    }
+
+    @GetMapping("/{id}/recipients")
+    public ResponseEntity<ApiResponse<Page<com.whatsapp.engine.campaigns.dto.CampaignRecipientResponse>>> recipients(
+            @PathVariable UUID id, @PageableDefault(size = 20, sort = "createdAt") Pageable pageable,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(ApiResponse.success("Campaign recipients fetched", campaignService.getRecipients(id, pageable, user)));
+    }
+
+    @PostMapping("/{id}/cancel")
+    public ResponseEntity<ApiResponse<CampaignResponse>> cancel(@PathVariable UUID id, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(ApiResponse.success("Campaign cancelled", campaignService.cancelCampaign(id, user)));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<CampaignResponse>> getCampaign(
             @PathVariable UUID id,

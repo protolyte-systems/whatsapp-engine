@@ -31,7 +31,8 @@ public record AuthResponse(
     public record OrganizationSummary(
             UUID id,
             String name,
-            String slug
+            String slug,
+            com.whatsapp.engine.organization.OrganizationType organizationType
     ) {
     }
 }

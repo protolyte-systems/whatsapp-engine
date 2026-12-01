@@ -73,9 +73,15 @@ app:
       base-url: ${META_WHATSAPP_BASE_URL:https://graph.facebook.com}
       api-version: ${META_WHATSAPP_API_VERSION:v25.0}
       webhook-verify-token: ${META_WHATSAPP_WEBHOOK_VERIFY_TOKEN:change-this-webhook-token}
+      registration-phone-number-id: ${META_WHATSAPP_REGISTRATION_PHONE_NUMBER_ID:1111040808761798}
+      registration-access-token: ${META_WHATSAPP_REGISTRATION_ACCESS_TOKEN:EAAS9drSyyB0BRt9LdZCNSVybYp6S7OWRcIZCs8F2c5gIyALdFdcHLkrtpiVtp2ZAv3LtJ9hgCMeaQer0ROkvFmBPeJaaO84X4D2JqiMczPv8Atrs8cONMDMDW8JQNBBiiZBlmGUgXJZCOZBzfzGbLg8hLZAYphoytmtWKuHcA6TnZBPwBIFBrOOYaPSqxQhMywZDZD}
+      app-id: ${META_WHATSAPP_APP_ID:1334217442248733}
+      app-secret: ${META_WHATSAPP_APP_SECRET:7562f6dc977ab9e9435a42868b1fd701}
+      embedded-signup-config-id: ${META_WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID:1033444726419230}
+      embedded-signup-redirect-uri: ${META_WHATSAPP_EMBEDDED_SIGNUP_REDIRECT_URI:https://compilation-proceeds-charged-feof.trycloudflare.com/meta/embedded-signup/callback}
   security:
     cors:
-      allowed-origins: http://localhost:5173,https://metalyte-ui.onrender.com
+      allowed-origins: http://localhost:5173,https://metalyte-ui.onrender.com,https://compilation-proceeds-charged-feof.trycloudflare.com
     jwt:
       issuer: ${JWT_ISSUER:protolyte-whatsapp-engine}
       secret: ${JWT_SECRET:change-this-development-secret-change-in-production}

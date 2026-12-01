@@ -98,7 +98,7 @@ public class MetaWhatsAppClient {
                     .bodyValue(payload)
                     .retrieve()
                     .bodyToMono(String.class)
-                    .block();
+                    .block(java.time.Duration.ofSeconds(20));
 
             if (response == null) {
                 throw new ApplicationException(HttpStatus.BAD_GATEWAY, "META_RESPONSE_EMPTY", "Meta response was empty");

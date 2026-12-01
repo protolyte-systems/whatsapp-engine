@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import com.whatsapp.engine.organization.OrganizationType;
 
 public record RegisterRequest(
         @NotBlank(message = "Organization name is required")
@@ -17,6 +18,16 @@ public record RegisterRequest(
                 message = "Organization slug must use lowercase letters, numbers, and hyphens"
         )
         String organizationSlug,
+
+        @jakarta.validation.constraints.NotNull(message = "Organization type is required")
+        OrganizationType organizationType,
+
+        @NotBlank(message = "Phone number is required")
+        @Pattern(regexp = "^[1-9][0-9]{7,14}$", message = "Phone number must be in E.164 format without +")
+        String phoneNumber,
+
+        @NotBlank(message = "WhatsApp verification is required")
+        String verificationToken,
 
         @NotBlank(message = "Full name is required")
         @Size(max = 120, message = "Full name must be at most 120 characters")

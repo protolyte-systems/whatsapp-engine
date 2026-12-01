@@ -12,6 +12,8 @@ public record ContactResponse(
         String notes,
         boolean active,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        java.util.Set<String> tags,
+        boolean optedOut
 ) {
 }

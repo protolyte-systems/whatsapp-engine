@@ -51,10 +51,31 @@ public class ContactController {
     @GetMapping
     public ResponseEntity<ApiResponse<Page<ContactResponse>>> getContacts(
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) String tag,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) java.time.Instant createdAfter,
+            @RequestParam(required = false) Boolean eligibleOnly,
+            @RequestParam(required = false) String section,
             @PageableDefault(size = 20, sort = "createdAt") Pageable pageable,
             @AuthenticationPrincipal User user
     ) {
-        return ResponseEntity.ok(ApiResponse.success("Contacts fetched", contactService.getContacts(search, pageable, user)));
+        return ResponseEntity.ok(ApiResponse.success("Contacts fetched", contactService.getContacts(search, tag, createdAfter, eligibleOnly, section, pageable, user)));
+    }
+
+    @GetMapping("/tags")
+    public ResponseEntity<ApiResponse<java.util.List<String>>> getTags(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(ApiResponse.success("Contact tags fetched", contactService.getTags(user)));
+    }
+
+    @GetMapping("/segments")
+    public ResponseEntity<ApiResponse<java.util.List<String>>> getSegments(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(ApiResponse.success("Contact segments fetched", contactService.getSegments(user)));
+    }
+
+    @PutMapping("/{id}/preferences")
+    public ResponseEntity<ApiResponse<ContactResponse>> updatePreferences(@PathVariable UUID id,
+            @Valid @RequestBody com.whatsapp.engine.contacts.dto.ContactPreferencesRequest request,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(ApiResponse.success("Contact preferences updated", contactService.updatePreferences(id, request, user)));
     }
 
     @GetMapping("/{id}")

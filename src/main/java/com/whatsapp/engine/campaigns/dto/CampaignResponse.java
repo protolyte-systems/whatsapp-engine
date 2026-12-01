@@ -14,14 +14,19 @@ public record CampaignResponse(
         Instant scheduledAt,
         Instant launchedAt,
         Instant completedAt,
-        CampaignAnalytics analytics
+        CampaignAnalytics analytics,
+        String templateName,
+        String templateLanguage,
+        String textBody,
+        java.util.List<String> templateParameters
 ) {
 
     public record CampaignAnalytics(
             int totalRecipients,
             int sentCount,
             int failedCount,
-            int pendingCount
+            int pendingCount,
+            int skippedCount
     ) {
     }
 }

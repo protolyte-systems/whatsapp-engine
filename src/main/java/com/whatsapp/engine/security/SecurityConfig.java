@@ -74,10 +74,14 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/health",
                                 "/auth/register",
+                                "/auth/register/request-otp",
+                                "/auth/register/verify-otp",
                                 "/auth/login",
 
-                                // Forgot password does not require an existing JWT.
-                                "/auth/forgot-password",
+                                // Password recovery is verified by WhatsApp OTP/reset token.
+                                "/auth/forgot-password/request-otp",
+                                "/auth/forgot-password/verify-otp",
+                                "/auth/forgot-password/reset",
 
                                 "/webhooks/meta",
                                 "/actuator/health/**",

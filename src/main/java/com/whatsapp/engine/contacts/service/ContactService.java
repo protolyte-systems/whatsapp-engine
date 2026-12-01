@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -69,6 +70,56 @@ public class ContactService {
                 : contactRepository.findByOrganizationId(organizationId, pageable);
 
         return contacts.map(this::toResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ContactResponse> getContacts(String search, String tag, Instant createdAfter,
+            Boolean eligibleOnly, String section, Pageable pageable, User user) {
+        return contactRepository.findAll((root, query, cb) -> {
+            var predicates = new java.util.ArrayList<jakarta.persistence.criteria.Predicate>();
+            predicates.add(cb.equal(root.get("organization").get("id"), user.getOrganization().getId()));
+            if (StringUtils.hasText(search)) {
+                String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
+                predicates.add(cb.or(cb.like(cb.lower(root.get("name")), pattern),
+                        cb.like(root.get("phoneNumber"), pattern), cb.like(cb.lower(root.get("email")), pattern),
+                        cb.like(cb.lower(root.get("notes")), pattern)));
+            }
+            if (StringUtils.hasText(tag)) predicates.add(cb.isMember(tag.trim().toLowerCase(Locale.ROOT), root.get("tags")));
+            if (createdAfter != null) predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), createdAfter));
+            if (Boolean.TRUE.equals(eligibleOnly)) {
+                predicates.add(cb.isTrue(root.get("active")));
+                predicates.add(cb.isFalse(root.get("optedOut")));
+            }
+            if (StringUtils.hasText(section)) {
+                switch (section.trim().toLowerCase(Locale.ROOT)) {
+                    case "leads" -> predicates.add(cb.isMember("lead", root.get("tags")));
+                    case "customers" -> predicates.add(cb.isMember("customer", root.get("tags")));
+                    case "blocked" -> predicates.add(cb.isTrue(root.get("optedOut")));
+                    case "all" -> { }
+                    default -> { }
+                }
+            }
+            return cb.and(predicates.toArray(new jakarta.persistence.criteria.Predicate[0]));
+        }, pageable).map(this::toResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> getTags(User user) {
+        return contactRepository.findTags(user.getOrganization().getId());
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> getSegments(User user) {
+        return List.of("Leads", "Customers", "Blocked contacts");
+    }
+
+    @Transactional
+    public ContactResponse updatePreferences(UUID id, com.whatsapp.engine.contacts.dto.ContactPreferencesRequest request, User user) {
+        Contact contact = findTenantContact(id, user.getOrganization().getId());
+        contact.getTags().clear();
+        request.tags().stream().map(tag -> tag.trim().toLowerCase(Locale.ROOT)).forEach(contact.getTags()::add);
+        contact.setOptedOut(request.optedOut());
+        return toResponse(contactRepository.save(contact));
     }
 
     @Transactional(readOnly = true)
@@ -223,6 +274,13 @@ public class ContactService {
         contact.setPhoneNumber(phoneNumber);
         contact.setEmail(StringUtils.hasText(request.email()) ? request.email().trim().toLowerCase(Locale.ROOT) : null);
         contact.setNotes(StringUtils.hasText(request.notes()) ? request.notes().trim() : null);
+        contact.getTags().clear();
+        if (request.tags() != null) {
+            request.tags().stream().filter(StringUtils::hasText)
+                    .map(tag -> tag.trim().toLowerCase(Locale.ROOT))
+                    .forEach(contact.getTags()::add);
+        }
+        contact.setOptedOut(request.optedOut());
     }
 
     private ContactResponse toResponse(Contact contact) {
@@ -235,7 +293,9 @@ public class ContactService {
                 contact.getNotes(),
                 contact.isActive(),
                 contact.getCreatedAt(),
-                contact.getUpdatedAt()
+                contact.getUpdatedAt(),
+                new java.util.TreeSet<>(contact.getTags()),
+                contact.isOptedOut()
         );
     }
 

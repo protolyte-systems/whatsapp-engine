@@ -1,206 +1,122 @@
 package com.whatsapp.engine.campaigns.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.whatsapp.engine.campaigns.Campaign;
-import com.whatsapp.engine.campaigns.CampaignMessage;
-import com.whatsapp.engine.campaigns.CampaignMessageStatus;
-import com.whatsapp.engine.campaigns.CampaignStatus;
-import com.whatsapp.engine.campaigns.repository.CampaignMessageRepository;
-import com.whatsapp.engine.campaigns.repository.CampaignRepository;
-import com.whatsapp.engine.common.exception.ApplicationException;
-import com.whatsapp.engine.messaging.Message;
-import com.whatsapp.engine.messaging.MessageDirection;
-import com.whatsapp.engine.messaging.MessageStatus;
-import com.whatsapp.engine.messaging.MessageType;
-import com.whatsapp.engine.messaging.client.MetaWhatsAppClient;
-import com.whatsapp.engine.messaging.client.MetaWhatsAppSendResponse;
+import com.whatsapp.engine.campaigns.*;
+import com.whatsapp.engine.campaigns.repository.*;
+import com.whatsapp.engine.messaging.*;
+import com.whatsapp.engine.messaging.client.*;
 import com.whatsapp.engine.messaging.repository.MessageRepository;
-import com.whatsapp.engine.organization.Organization;
 import java.time.Instant;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.StringUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Slf4j
 @Service
 public class CampaignProcessor {
+    private final CampaignMessageRepository targets;
+    private final CampaignRepository campaigns;
+    private final MessageRepository messages;
+    private final MetaWhatsAppClient meta;
+    private final ObjectMapper mapper;
+    private final CampaignPersonalization personalization;
+    private final TransactionTemplate transaction;
 
-    private static final int MAX_RETRIES = 3;
-
-    private final CampaignMessageRepository campaignMessageRepository;
-    private final CampaignRepository campaignRepository;
-    private final MessageRepository messageRepository;
-    private final MetaWhatsAppClient metaWhatsAppClient;
-    private final ObjectMapper objectMapper;
-
-    public CampaignProcessor(
-            CampaignMessageRepository campaignMessageRepository,
-            CampaignRepository campaignRepository,
-            MessageRepository messageRepository,
-            MetaWhatsAppClient metaWhatsAppClient,
-            ObjectMapper objectMapper
-    ) {
-        this.campaignMessageRepository = campaignMessageRepository;
-        this.campaignRepository = campaignRepository;
-        this.messageRepository = messageRepository;
-        this.metaWhatsAppClient = metaWhatsAppClient;
-        this.objectMapper = objectMapper;
+    public CampaignProcessor(CampaignMessageRepository targets, CampaignRepository campaigns, MessageRepository messages,
+            MetaWhatsAppClient meta, ObjectMapper mapper, CampaignPersonalization personalization, PlatformTransactionManager manager) {
+        this.targets = targets; this.campaigns = campaigns; this.messages = messages;
+        this.meta = meta; this.mapper = mapper; this.personalization = personalization;
+        this.transaction = new TransactionTemplate(manager);
     }
 
     @Async
-    @Transactional
     public void processCampaignAsync(UUID campaignId) {
-        Campaign campaign = campaignRepository.findById(campaignId)
-                .orElseThrow(() -> new ApplicationException(HttpStatus.NOT_FOUND, "CAMPAIGN_NOT_FOUND", "Campaign not found"));
         try {
-            validateWhatsAppConfiguration(campaign.getOrganization());
-
-            List<CampaignMessage> targets = campaignMessageRepository.findByCampaignIdAndStatusIn(
-                    campaignId,
-                    List.of(CampaignMessageStatus.PENDING, CampaignMessageStatus.FAILED)
-            );
-
-            log.info("Campaign processing started. campaignId={}, recipients={}", campaignId, targets.size());
-            for (CampaignMessage campaignMessage : targets) {
-                if (campaignMessage.getStatus() == CampaignMessageStatus.FAILED
-                        && campaignMessage.getRetryCount() >= MAX_RETRIES) {
-                    continue;
-                }
-                sendCampaignMessage(campaign, campaignMessage);
+            List<UUID> ids = transaction.execute(status -> targets.findTargetIds(campaignId,
+                    List.of(CampaignMessageStatus.PENDING, CampaignMessageStatus.FAILED)));
+            if (ids != null) for (UUID id : ids) {
+                // Commit each recipient independently; no transaction spans the whole campaign.
+                transaction.executeWithoutResult(status -> send(id));
+                transaction.executeWithoutResult(status -> refresh(campaignId, false));
             }
-
-            refreshAnalytics(campaignId);
-            log.info("Campaign processing finished. campaignId={}", campaignId);
+            transaction.executeWithoutResult(status -> refresh(campaignId, true));
         } catch (RuntimeException exception) {
-            campaign.setStatus(CampaignStatus.FAILED);
-            campaign.setCompletedAt(Instant.now());
-            campaignRepository.save(campaign);
-            log.warn("Campaign processing failed. campaignId={}, reason={}", campaignId, exception.getMessage());
+            log.error("Campaign worker failed. campaignId={}", campaignId, exception);
+            transaction.executeWithoutResult(status -> campaigns.findById(campaignId).ifPresent(campaign -> {
+                campaign.setStatus(CampaignStatus.FAILED);
+                campaign.setCompletedAt(Instant.now());
+            }));
         }
     }
 
-    private void sendCampaignMessage(Campaign campaign, CampaignMessage campaignMessage) {
-        campaignMessage.setLastAttemptAt(Instant.now());
-        campaignMessage.setRetryCount(campaignMessage.getRetryCount() + 1);
-
-        Message message = buildMessage(campaign, campaignMessage);
-        messageRepository.save(message);
-
-        try {
-            MetaWhatsAppSendResponse metaResponse = sendViaMeta(campaign, campaignMessage);
-            message.setMetaMessageId(metaResponse.messageId());
-            message.setMetaResponse(metaResponse.rawResponse());
-            message.setStatus(MessageStatus.ACCEPTED);
-            message.setSentAt(Instant.now());
-            messageRepository.save(message);
-
-            campaignMessage.setMessage(message);
-            campaignMessage.setStatus(CampaignMessageStatus.SENT);
-            campaignMessage.setFailureReason(null);
-            campaignMessage.setSentAt(message.getSentAt());
-            campaignMessageRepository.save(campaignMessage);
-        } catch (RuntimeException exception) {
-            message.setStatus(MessageStatus.FAILED);
-            message.setFailureReason(exception.getMessage());
-            message.setFailedAt(Instant.now());
-            messageRepository.save(message);
-
-            campaignMessage.setMessage(message);
-            campaignMessage.setStatus(CampaignMessageStatus.FAILED);
-            campaignMessage.setFailureReason(exception.getMessage());
-            campaignMessageRepository.save(campaignMessage);
-            log.warn(
-                    "Campaign message failed. campaignId={}, contactId={}, attempt={}, reason={}",
-                    campaign.getId(),
-                    campaignMessage.getContact().getId(),
-                    campaignMessage.getRetryCount(),
-                    exception.getMessage()
-            );
+    private void send(UUID id) {
+        CampaignMessage target = targets.findForUpdate(id).orElseThrow();
+        if (target.getStatus() == CampaignMessageStatus.SENT || target.getStatus() == CampaignMessageStatus.SKIPPED || target.getRetryCount() >= 3) return;
+        Campaign campaign = target.getCampaign();
+        if (campaign.getStatus() != CampaignStatus.RUNNING) return;
+        var contact = target.getContact();
+        // Recheck consent when dispatching a scheduled campaign, not only when it is created.
+        if (!contact.isActive() || contact.isOptedOut()) {
+            target.setStatus(CampaignMessageStatus.SKIPPED);
+            target.setFailureReason("Contact inactive or opted out");
+            return;
         }
-    }
-
-    private Message buildMessage(Campaign campaign, CampaignMessage campaignMessage) {
+        target.setRetryCount(target.getRetryCount() + 1);
+        target.setLastAttemptAt(Instant.now());
         Message message = new Message();
         message.setOrganization(campaign.getOrganization());
-        message.setContact(campaignMessage.getContact());
+        message.setContact(contact);
         message.setCampaign(campaign);
-        message.setRecipientPhoneNumber(campaignMessage.getContact().getPhoneNumber());
+        message.setRecipientPhoneNumber(contact.getPhoneNumber());
         message.setDirection(MessageDirection.OUTBOUND);
         message.setMessageType(campaign.getMessageType());
         message.setStatus(MessageStatus.ACCEPTED);
         message.setTextBody(campaign.getTextBody());
         message.setTemplateName(campaign.getTemplateName());
         message.setTemplateLanguage(campaign.getTemplateLanguage());
-        message.setTemplateParameters(campaign.getTemplateParameters());
-        return message;
-    }
-
-    private MetaWhatsAppSendResponse sendViaMeta(Campaign campaign, CampaignMessage campaignMessage) {
-        Organization organization = campaign.getOrganization();
-        if (campaign.getMessageType() == MessageType.TEXT) {
-            return metaWhatsAppClient.sendTextMessage(
-                    organization.getWhatsappPhoneNumberId(),
-                    organization.getWhatsappAccessToken(),
-                    campaignMessage.getContact().getPhoneNumber(),
-                    campaign.getTextBody()
-            );
-        }
-
-        return metaWhatsAppClient.sendTemplateMessage(
-                organization.getWhatsappPhoneNumberId(),
-                organization.getWhatsappAccessToken(),
-                campaignMessage.getContact().getPhoneNumber(),
-                campaign.getTemplateName(),
-                campaign.getTemplateLanguage(),
-                templateParameters(campaign)
-        );
-    }
-
-    private void refreshAnalytics(UUID campaignId) {
-        Campaign campaign = campaignRepository.findById(campaignId)
-                .orElseThrow(() -> new ApplicationException(HttpStatus.NOT_FOUND, "CAMPAIGN_NOT_FOUND", "Campaign not found"));
-        int sent = (int) campaignMessageRepository.countByCampaignIdAndStatus(campaignId, CampaignMessageStatus.SENT);
-        int failed = (int) campaignMessageRepository.countByCampaignIdAndStatus(campaignId, CampaignMessageStatus.FAILED);
-        int pending = Math.max(0, campaign.getTotalRecipients() - sent - failed);
-
-        campaign.setSentCount(sent);
-        campaign.setFailedCount(failed);
-        if (pending == 0) {
-            campaign.setStatus(failed == 0 ? CampaignStatus.COMPLETED : CampaignStatus.PARTIALLY_FAILED);
-            campaign.setCompletedAt(Instant.now());
-        } else if (sent > 0 || failed > 0) {
-            campaign.setStatus(CampaignStatus.PARTIALLY_FAILED);
-        } else {
-            campaign.setStatus(CampaignStatus.FAILED);
-            campaign.setCompletedAt(Instant.now());
-        }
-        campaignRepository.save(campaign);
-    }
-
-    private void validateWhatsAppConfiguration(Organization organization) {
-        if (!StringUtils.hasText(organization.getWhatsappPhoneNumberId())
-                || !StringUtils.hasText(organization.getWhatsappAccessToken())) {
-            throw new ApplicationException(
-                    HttpStatus.BAD_REQUEST,
-                    "WHATSAPP_NOT_CONFIGURED",
-                    "WhatsApp Cloud API credentials are not configured for this organization"
-            );
-        }
-    }
-
-    private List<String> templateParameters(Campaign campaign) {
+        messages.save(message);
+        target.setMessage(message);
         try {
-            return objectMapper.readValue(campaign.getTemplateParameters(), new TypeReference<>() {
-            });
-        } catch (JsonProcessingException exception) {
-            throw new ApplicationException(HttpStatus.BAD_REQUEST, "INVALID_TEMPLATE_PARAMETERS", "Invalid template parameters");
+            var organization = campaign.getOrganization();
+            if (organization.getWhatsappPhoneNumberId() == null || organization.getWhatsappAccessToken() == null)
+                throw new IllegalStateException("WhatsApp credentials are not configured");
+            MetaWhatsAppSendResponse response;
+            if (campaign.getMessageType() == MessageType.TEXT) {
+                response = meta.sendTextMessage(organization.getWhatsappPhoneNumberId(), organization.getWhatsappAccessToken(), contact.getPhoneNumber(), campaign.getTextBody());
+            } else {
+                List<String> parameters = personalization.render(mapper.readValue(campaign.getTemplateParameters(), new TypeReference<List<String>>() {}), contact);
+                message.setTemplateParameters(mapper.writeValueAsString(parameters));
+                response = meta.sendTemplateMessage(organization.getWhatsappPhoneNumberId(), organization.getWhatsappAccessToken(), contact.getPhoneNumber(),
+                        campaign.getTemplateName(), campaign.getTemplateLanguage(), parameters);
+            }
+            message.setMetaMessageId(response.messageId());
+            message.setMetaResponse(response.rawResponse());
+            message.setSentAt(Instant.now());
+            target.setStatus(CampaignMessageStatus.SENT);
+            target.setFailureReason(null);
+            target.setSentAt(message.getSentAt());
+        } catch (Exception exception) {
+            message.setStatus(MessageStatus.FAILED);
+            message.setFailedAt(Instant.now());
+            message.setFailureReason(exception.getMessage());
+            target.setStatus(CampaignMessageStatus.FAILED);
+            target.setFailureReason(exception.getMessage());
+        }
+    }
+
+    private void refresh(UUID id, boolean finished) {
+        Campaign campaign = campaigns.findById(id).orElseThrow();
+        int sent = (int) targets.countByCampaignIdAndStatus(id, CampaignMessageStatus.SENT);
+        int failed = (int) targets.countByCampaignIdAndStatus(id, CampaignMessageStatus.FAILED);
+        int skipped = (int) targets.countByCampaignIdAndStatus(id, CampaignMessageStatus.SKIPPED);
+        campaign.setSentCount(sent); campaign.setFailedCount(failed); campaign.setSkippedCount(skipped);
+        if (finished) {
+            campaign.setStatus(failed > 0 ? CampaignStatus.PARTIALLY_FAILED : CampaignStatus.COMPLETED);
+            campaign.setCompletedAt(Instant.now());
         }
     }
 }
