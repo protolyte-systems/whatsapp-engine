@@ -22,10 +22,13 @@ spring:
         format_sql: false
         jdbc:
           time_zone: UTC
+
   flyway:
     enabled: true
     locations: classpath:db/migration
     baseline-on-migrate: true
+    ignore-migration-patterns:
+      - "*:missing"
 
 server:
   port: 8080
@@ -68,6 +71,7 @@ app:
       - /actuator/health
       - /v3/api-docs
       - /swagger-ui
+
   meta:
     whatsapp:
       base-url: ${META_WHATSAPP_BASE_URL:https://graph.facebook.com}
